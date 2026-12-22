@@ -1,0 +1,25 @@
+# Dataset & archives (download from Kaggle into data/combined.json)
+data/
+*.zip
+*.tar.gz
+combined.json
+
+# Jupyter
+.ipynb_checkpoints/
+*.html
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Spark local artifacts
+spark-warehouse/
+derby.log
+metastore_db/
+
+# OS
+.DS_Store
+Thumbs.db
