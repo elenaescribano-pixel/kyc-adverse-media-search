@@ -1,0 +1,24 @@
+{
+  "built_at_utc": "2026-12-23T12:06:35.734679+00:00",
+  "source_corpus": "data/sample_corpus/doj_sample.jsonl",
+  "backend": "gensim",
+  "config": {
+    "vector_size": 100,
+    "window_size": 3,
+    "min_count": 3,
+    "max_iter": 5,
+    "seed": 42
+  },
+  "vocab_size": 224,
+  "num_documents": 120,
+  "prep_stats": {
+    "total_raw": 124,
+    "after_empty_filter": 124,
+    "after_title_dedup": 121,
+    "after_body_dedup": 120,
+    "duplicates_removed": 4,
+    "avg_tokens_before_stopwords": 48.3,
+    "avg_tokens_after_stopwords": 42.0
+  },
+  "train_seconds": 0.031
+}

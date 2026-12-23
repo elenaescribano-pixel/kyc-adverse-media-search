@@ -1,5 +1,7 @@
-# Dataset & archives (download from Kaggle into data/combined.json)
-data/
+# Full Kaggle dataset & archives (download into data/combined.json)
+data/combined.json
+data/*.zip
+data/*.tar.gz
 *.zip
 *.tar.gz
 combined.json
@@ -14,6 +16,8 @@ __pycache__/
 .venv/
 venv/
 .env
+*.egg-info/
+.pytest_cache/
 
 # Spark local artifacts
 spark-warehouse/

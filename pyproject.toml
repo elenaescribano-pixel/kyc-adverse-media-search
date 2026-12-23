@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kyc-adverse-media-search"
+version = "1.0.0"
+description = "Semantic adverse media retrieval for corporate KYC onboarding using Word2Vec and lightweight numpy serving."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+  { name = "Elena Escribano Arranz", email = "elena.escribano@student.ie.edu" }
+]
+dependencies = [
+  "numpy>=1.24.0",
+  "pandas>=2.0.0",
+  "gensim>=4.3.0",
+  "streamlit>=1.35.0",
+]
+
+[project.optional-dependencies]
+spark = ["pyspark>=3.5.0"]
+dev = ["pytest>=8.0.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

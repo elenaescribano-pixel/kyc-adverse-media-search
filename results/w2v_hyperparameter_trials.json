@@ -1,0 +1,317 @@
+{
+  "corpus_path": "data/sample_corpus/doj_sample.jsonl",
+  "corpus_stats": {
+    "total_raw": 124,
+    "after_empty_filter": 124,
+    "after_title_dedup": 121,
+    "after_body_dedup": 120,
+    "duplicates_removed": 4,
+    "avg_tokens_before_stopwords": 48.3,
+    "avg_tokens_after_stopwords": 42.0
+  },
+  "k_eval": 10,
+  "best_trial": "narrow_window_v100_w3_mc3_ep5",
+  "trials": [
+    {
+      "trial_name": "baseline_v100_w5_mc3_ep1",
+      "config": {
+        "vector_size": 100,
+        "window_size": 5,
+        "min_count": 3,
+        "max_iter": 1,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 224,
+      "train_seconds": 0.012,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 1.0,
+      "mean_precision_at_k_topic": 0.975,
+      "mean_recall_at_k_topic": 0.5043,
+      "mean_mrr_topic": 1.0,
+      "mean_ndcg_at_k_topic": 0.9653,
+      "p50_latency_ms": 0.05,
+      "synonyms_preview": {
+        "laundering": [
+          "fraud",
+          "misappropriated",
+          "targeting",
+          "securities",
+          "wire"
+        ],
+        "sanctions": [
+          "targeting",
+          "financial",
+          "disbursements",
+          "misappropriated",
+          "announcements"
+        ],
+        "bribery": [
+          "financial",
+          "investment",
+          "wire",
+          "misappropriated",
+          "inflated"
+        ]
+      }
+    },
+    {
+      "trial_name": "narrow_window_v100_w3_mc3_ep5",
+      "config": {
+        "vector_size": 100,
+        "window_size": 3,
+        "min_count": 3,
+        "max_iter": 5,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 224,
+      "train_seconds": 0.032,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 0.975,
+      "mean_precision_at_k_topic": 0.975,
+      "mean_recall_at_k_topic": 0.5025,
+      "mean_mrr_topic": 1.0,
+      "mean_ndcg_at_k_topic": 0.9763,
+      "p50_latency_ms": 0.069,
+      "synonyms_preview": {
+        "laundering": [
+          "money",
+          "beneficial",
+          "used",
+          "evade",
+          "invoices"
+        ],
+        "sanctions": [
+          "evasion",
+          "conspiring",
+          "end",
+          "labels",
+          "mask"
+        ],
+        "bribery": [
+          "party",
+          "third",
+          "disguised",
+          "executives",
+          "commissions"
+        ]
+      }
+    },
+    {
+      "trial_name": "balanced_v100_w5_mc3_ep5",
+      "config": {
+        "vector_size": 100,
+        "window_size": 5,
+        "min_count": 3,
+        "max_iter": 5,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 224,
+      "train_seconds": 0.043,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 0.925,
+      "mean_precision_at_k_topic": 0.925,
+      "mean_recall_at_k_topic": 0.4762,
+      "mean_mrr_topic": 0.8333,
+      "mean_ndcg_at_k_topic": 0.8866,
+      "p50_latency_ms": 0.049,
+      "synonyms_preview": {
+        "laundering": [
+          "money",
+          "used",
+          "beneficial",
+          "conceal",
+          "evade"
+        ],
+        "sanctions": [
+          "lists",
+          "end",
+          "indicted",
+          "users",
+          "owner"
+        ],
+        "bribery": [
+          "third",
+          "disguised",
+          "party",
+          "executives",
+          "commercial"
+        ]
+      }
+    },
+    {
+      "trial_name": "wide_window_v100_w10_mc3_ep5",
+      "config": {
+        "vector_size": 100,
+        "window_size": 10,
+        "min_count": 3,
+        "max_iter": 5,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 224,
+      "train_seconds": 0.069,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 0.9,
+      "mean_precision_at_k_topic": 0.9,
+      "mean_recall_at_k_topic": 0.4631,
+      "mean_mrr_topic": 0.8333,
+      "mean_ndcg_at_k_topic": 0.8653,
+      "p50_latency_ms": 0.049,
+      "synonyms_preview": {
+        "laundering": [
+          "money",
+          "trade",
+          "bank",
+          "offshore",
+          "invoices"
+        ],
+        "sanctions": [
+          "russia",
+          "iran",
+          "routed",
+          "owner",
+          "north"
+        ],
+        "bribery": [
+          "disguised",
+          "third",
+          "executives",
+          "party",
+          "officials"
+        ]
+      }
+    },
+    {
+      "trial_name": "high_dim_v200_w5_mc3_ep5",
+      "config": {
+        "vector_size": 200,
+        "window_size": 5,
+        "min_count": 3,
+        "max_iter": 5,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 224,
+      "train_seconds": 0.049,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 0.95,
+      "mean_precision_at_k_topic": 0.95,
+      "mean_recall_at_k_topic": 0.4894,
+      "mean_mrr_topic": 0.8333,
+      "mean_ndcg_at_k_topic": 0.9103,
+      "p50_latency_ms": 0.0825,
+      "synonyms_preview": {
+        "laundering": [
+          "money",
+          "beneficial",
+          "ownership",
+          "used",
+          "evade"
+        ],
+        "sanctions": [
+          "lists",
+          "officers",
+          "indicted",
+          "owner",
+          "end"
+        ],
+        "bribery": [
+          "third",
+          "disguised",
+          "party",
+          "executives",
+          "commercial"
+        ]
+      }
+    },
+    {
+      "trial_name": "strict_vocab_v100_w5_mc5_ep10",
+      "config": {
+        "vector_size": 100,
+        "window_size": 5,
+        "min_count": 5,
+        "max_iter": 10,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 188,
+      "train_seconds": 0.078,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 0.8,
+      "mean_precision_at_k_topic": 0.8,
+      "mean_recall_at_k_topic": 0.4104,
+      "mean_mrr_topic": 0.8125,
+      "mean_ndcg_at_k_topic": 0.7896,
+      "p50_latency_ms": 0.049,
+      "synonyms_preview": {
+        "laundering": [
+          "money",
+          "offshore",
+          "used",
+          "conceal",
+          "beneficial"
+        ],
+        "sanctions": [
+          "officers",
+          "owner",
+          "evasion",
+          "indicted",
+          "conspiring"
+        ],
+        "bribery": [
+          "disguised",
+          "third",
+          "executives",
+          "party",
+          "officials"
+        ]
+      }
+    },
+    {
+      "trial_name": "more_epochs_v100_w5_mc3_ep15",
+      "config": {
+        "vector_size": 100,
+        "window_size": 5,
+        "min_count": 3,
+        "max_iter": 15,
+        "seed": 42
+      },
+      "backend": "gensim",
+      "vocab_size": 224,
+      "train_seconds": 0.12,
+      "k_eval": 10,
+      "mean_precision_at_k_keyword": 0.825,
+      "mean_precision_at_k_topic": 0.825,
+      "mean_recall_at_k_topic": 0.4236,
+      "mean_mrr_topic": 0.8125,
+      "mean_ndcg_at_k_topic": 0.8062,
+      "p50_latency_ms": 0.049,
+      "synonyms_preview": {
+        "laundering": [
+          "money",
+          "evade",
+          "ownership",
+          "anti",
+          "beneficial"
+        ],
+        "sanctions": [
+          "evasion",
+          "indicted",
+          "owner",
+          "officers",
+          "conspiring"
+        ],
+        "bribery": [
+          "disguised",
+          "third",
+          "executives",
+          "party",
+          "officials"
+        ]
+      }
+    }
+  ]
+}

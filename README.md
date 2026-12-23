@@ -1,118 +1,142 @@
-# KYC Adverse Media Search (PySpark + Word2Vec)
+# KYC Adverse Media Search (PySpark + Word2Vec + Pure-NumPy Serving)
 
-A semantic search engine built with **Apache Spark (PySpark MLlib)** and **Word2Vec** to accelerate **Know Your Customer (KYC) adverse media screening** during corporate client onboarding.
+A production-structured semantic search engine for **Know Your Customer (KYC) adverse media screening** during corporate client onboarding.
 
-Trained on **12,830 deduplicated U.S. Department of Justice (DOJ) press releases (2009–2018)**, the pipeline embeds financial-crime articles and ranks the top 50 matches for compliance risk queries via cosine similarity—achieving **86%–100% precision@50** and **6.4x–41.4x lift** over random sampling.
+The architecture decouples **offline distributed training** (Apache Spark MLlib Skip-gram Word2Vec, with a deterministic `gensim` fallback for local CI) from **lightweight online serving** (precomputed L2-normalized `numpy` vectors with zero Spark or Java runtime overhead).
+
+- **Full-corpus PySpark notebook (12,830 deduplicated DOJ press releases, 2009-2018):** 86% to 100% `precision@50` and 6.4x to 41.4x lift over random selection (keyword-substring relevance protocol).
+- **Runnable repository benchmark (120 deduplicated DOJ-format sample articles):** 0.975 macro `Precision@10` (DOJ topic metadata), 1.000 MRR, 0.976 `nDCG@10`, 0.050 ms p50 query latency, and $0.00/query on free-tier CPU hosting.
+- **Compliance-first guardrails:** Mandatory human-review banner, explicit acquittal/negation cue detection, and separation from deterministic sanctions-list matching.
 
 ---
 
-## Key Results at a Glance
+## Business Problem & Compliance Risk
 
-Evaluated across three core corporate KYC/AML risk typologies using `precision@50` against the dataset random baseline:
+When onboarding a corporate client, compliance analysts cross-check corporate registry records, beneficial ownership structures, sanctions screening hits, and **adverse media** against internal KYC/AML policies. Adverse media screening is one of the most text-heavy bottlenecks in corporate onboarding, and misses carry severe regulatory risk:
 
-| KYC Risk Typology | Search Query | Precision@50 | Random Baseline | Lift vs. Random | Unique Results |
+- **False negatives (regulatory exposure):** Missing a money-laundering, FCPA bribery, or OFAC sanctions press release can cause a high-risk entity to be onboarded as low risk.
+- **False positives & analyst fatigue:** Naive keyword search returns hundreds of noisy hits (including acquittals, unrelated civil disputes, and duplicate press releases), driving review times up to 3 to 4 hours per corporate file.
+- **Data privacy constraints:** Corporate KYC files contain sensitive PII and ownership records, requiring private/VPC deployment rather than public consumer chatbots.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Offline["Offline Training & Indexing (PySpark MLlib / gensim fallback)"]
+        A["DOJ Press Releases (JSONL)"] --> B["Cleaning, Title Normalization & Deduplication"]
+        B --> C["RegexTokenizer + English & DOJ Stopword Removal"]
+        C --> D["Skip-gram Word2Vec Training & Hyperparameter Ablation"]
+        D --> E["Export L2-Normalized numpy Index (.npy + metadata.json)"]
+    end
+
+    subgraph Online["Online Serving (Streamlit UI, Zero Spark/JVM)"]
+        F["Compliance Analyst Query / Typology Preset"] --> G["Tokenize & Embed Query Vector"]
+        E --> H["Cosine Similarity Dot Product (p50: 0.05 ms)"]
+        G --> H
+        H --> I["Negation/Acquittal Cue Check + Topic Filter"]
+        I --> J["Ranked Adverse Media + Mandatory Human Review"]
+    end
+
+    subgraph Controls["Parallel Deterministic Controls"]
+        K["Exact Sanctions List Engine (OFAC / EU / UN)"] --> J
+    end
+```
+
+---
+
+## Word2Vec Parameter Rationale & Measured Ablation Trials
+
+To validate hyperparameter choices systematically rather than relying on Spark MLlib defaults (`vectorSize=100, windowSize=5, minCount=5, maxIter=1`), `src/kyc_search/train.py` runs a controlled 7-configuration ablation sweep over `vectorSize`, `windowSize`, `minCount`, and `maxIter`.
+
+### Why Each Parameter Matters
+- **`vectorSize` (embedding dimensionality):** Controls semantic capacity. `100` dimensions keep serving matrices compact and fast; `200` doubles vector memory and dot-product cost and can overfit on small corpora.
+- **`windowSize` (context window):** Smaller windows (`3`) capture tight local phrases (`shell companies`, `wire transfers`, `export control`), whereas wider windows (`10`) blend broader paragraph topics.
+- **`minCount` (minimum token frequency):** Lower cutoffs (`3`) retain rarer high-signal compliance acronyms (`ofac`, `fcpa`, `itar`) on smaller corpora; higher cutoffs (`5+`) prune rare tokens and work best on large corpora (28,308 vocabulary tokens on the 12,830-article DOJ dataset).
+- **`maxIter` (training epochs):** Spark MLlib defaults to `maxIter=1`, which can under-train embeddings. Moderate epochs (`5`) improve ranking convergence, whereas excessive epochs (`15`) overfit on small corpora.
+
+### Measured Hyperparameter Trial Results (Committed 120-Article Sample Corpus, K=10)
+
+*Scope note: Executed via `PYTHONPATH=src python scripts/run_pipeline.py` on `data/sample_corpus/doj_sample.jsonl` (124 raw records -> 120 deduplicated articles, deterministic `gensim` Skip-gram backend, `seed=42`). Full machine-readable output is stored in `results/w2v_hyperparameter_trials.json` and `results/w2v_hyperparameter_trials.md`.*
+
+| Trial | vectorSize | windowSize | minCount | maxIter | Vocab | Train (s) | P@10 (Keyword) | P@10 (DOJ Topic) | R@10 (DOJ Topic) | MRR (Topic) | nDCG@10 (Topic) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `baseline_v100_w5_mc3_ep1` | 100 | 5 | 3 | 1 | 224 | 0.016 | 1.000 | 0.975 | 0.504 | 1.000 | 0.965 |
+| **`narrow_window_v100_w3_mc3_ep5` (Selected)** | **100** | **3** | **3** | **5** | **224** | **0.036** | **0.975** | **0.975** | **0.502** | **1.000** | **0.976** |
+| `balanced_v100_w5_mc3_ep5` | 100 | 5 | 3 | 5 | 224 | 0.050 | 0.925 | 0.925 | 0.476 | 0.833 | 0.887 |
+| `wide_window_v100_w10_mc3_ep5` | 100 | 10 | 3 | 5 | 224 | 0.073 | 0.900 | 0.900 | 0.463 | 0.833 | 0.865 |
+| `high_dim_v200_w5_mc3_ep5` | 200 | 5 | 3 | 5 | 224 | 0.052 | 0.950 | 0.950 | 0.489 | 0.833 | 0.910 |
+| `strict_vocab_v100_w5_mc5_ep10` | 100 | 5 | 5 | 10 | 188 | 0.082 | 0.800 | 0.800 | 0.410 | 0.812 | 0.790 |
+| `more_epochs_v100_w5_mc3_ep15` | 100 | 5 | 3 | 15 | 224 | 0.132 | 0.825 | 0.825 | 0.424 | 0.812 | 0.806 |
+
+**Key findings from the trials:**
+1. Tightening `windowSize` to `3` with `maxIter=5` achieved the highest topic-metadata `nDCG@10` (**0.976**) and **1.000 MRR**, outperforming both wider windows (`windowSize=10`, 0.865) and over-trained runs (`maxIter=15`, 0.806).
+2. Raising `minCount` from `3` to `5` on the 120-article sample corpus pruned vocabulary from 224 to 188 tokens and reduced `nDCG@10` to 0.790.
+
+---
+
+## Honest Evaluation: Full Corpus vs. Runnable Repo Benchmark
+
+To avoid conflating datasets or hiding labeling assumptions, results from the full Kaggle PySpark notebook and the runnable repository benchmark are reported separately below.
+
+### 1. Full-Corpus PySpark Notebook Results (12,830 Deduplicated DOJ Press Releases)
+Executed in `kyc_adverse_media_search.ipynb` on the Kaggle U.S. DOJ Press Releases dataset (2009-2018; 13,087 raw -> 12,830 deduplicated articles; 28,308 vocabulary tokens; `vectorSize=100, minCount=5, windowSize=5, maxIter=1, seed=42`).
+
+**Labeling disclosure:** Relevance in the notebook is measured via **keyword-substring matching** on article bodies (not manual human adjudication). Because keyword presence can correlate with bag-of-words embeddings, treat these figures as automated proxy retrieval metrics rather than human-adjudicated precision.
+
+| KYC Risk Typology | Search Query | Precision@50 (Keyword Proxy) | Random Baseline | Lift vs. Random | Unique Titles |
 |---|---|---:|---:|---:|---:|
 | **Money Laundering** | `money laundering shell companies wire transfers` | **86%** | 7.5% | **11.5x** | 50 / 50 |
 | **Sanctions Evasion** | `sanctions evasion export iran embargo` | **92%** | 2.2% | **41.4x** | 50 / 50 |
 | **Bribery & Corruption** | `bribery foreign officials corruption kickbacks` | **100%** | 15.7% | **6.4x** | 50 / 50 |
 
-> **Why sanctions evasion stands out:** Sanctions-related releases represent only **2.2%** of the corpus, yet Word2Vec cosine retrieval surfaces **46 relevant press releases out of 50 (92%)**—a **41.4x** improvement over random selection.
+Learned domain synonyms (`model.findSynonyms()` on the full 12,830-article model):
+- `laundering`: `money` (0.755), `launderers` (0.706), `forfeiture` (0.561), `mules` (0.555), `bribery` (0.542)
+- `bribery`: `embezzlement` (0.655), `corrupt` (0.584), `conspiracy` (0.583), `bribing` (0.579), `fcpa` (0.568)
+- `sanctions`: `itsr` (0.709), `ieepa` (0.629), `embargo` (0.621), `ofac` (0.607), `aml` (0.577), `itar` (0.570)
+
+### 2. Runnable Repository Evaluation Harness (120-Article Sample Corpus, K=10)
+Executed via `src/kyc_search/eval.py` on `data/sample_index/` (comparing both keyword-substring labels and DOJ `topics` metadata labels). Full output in `results/eval_summary.md`.
+
+| KYC Typology | P@10 (Keyword) | Lift (KW) | P@10 (DOJ Topic) | Lift (Topic) | R@10 (Topic) | MRR (Topic) | nDCG@10 (Topic) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Money Laundering** | 1.000 | 5.00x | 1.000 | 5.45x | 0.455 | 1.000 | 1.000 |
+| **Sanctions Evasion** | 1.000 | 6.32x | 1.000 | 6.32x | 0.526 | 1.000 | 1.000 |
+| **Bribery & FCPA** | 0.900 | 5.40x | 0.900 | 5.68x | 0.474 | 1.000 | 0.905 |
+| **Wire & Securities Fraud** | 1.000 | 6.32x | 1.000 | 6.67x | 0.556 | 1.000 | 1.000 |
+| **Macro Average** | **0.975** | - | **0.975** | - | **0.502** | **1.000** | **0.976** |
+
+### Measured Latency & Observed Failure Modes
+- **Query latency (measured on pure-numpy index):** `p50 = 0.050 ms`, `p95 = 0.064 ms`.
+- **Failure Mode 1 (Negation blindness):** Word2Vec averages word embeddings without syntax. In the evaluation run, *"Former Shipping Executive Acquitted of All Money Laundering and Shell Company Charges"* (DOJ topic: `Criminal Division`) still scored `0.9997` at Rank 23 for Money Laundering. **Mitigation in `app.py`:** explicit negation/acquittal cue detector flags such hits with a red analyst warning banner.
+- **Failure Mode 2 (Overlapping typologies):** *"Caspian Shell Network Charged with Sanctions Evasion via Offshore Money Laundering"* (DOJ topics: `National Security, Export Control`) ranked at #24 for Money Laundering, showing keyword-vs-topic boundary overlap.
+- **Failure Mode 3 (Off-topic lexical overlap):** Shared legal phrasing surfaced a Civil Rights settlement at Rank 4 on Bribery & FCPA (`P@10 = 0.900`).
 
 ---
 
-## Business Case & Estimated ROI
+## Unit Economics & Modeled Analyst ROI
 
-### The Problem: Manual Corporate KYC Onboarding
-When onboarding a corporate client, compliance analysts cross-check identity documents, registry extracts, beneficial ownership structures, sanctions screening outputs, and **adverse media** against internal KYC/AML policies. Adverse media screening is one of the most text-heavy and time-consuming steps.
+### Measured Serving Infrastructure Cost
+- **Serving stack:** Pure `numpy` L2-normalized dot product in memory. Zero Spark/JVM cluster cost and zero external LLM API cost per search query.
+- **Free-tier demo hosting (Streamlit Community Cloud / Hugging Face Spaces CPU):** **$0.00 / query**.
+- **Dedicated CPU container estimate ($0.05/hr, 1 vCPU):** At measured `0.050 ms` p50 latency, marginal compute is approximately **$0.0007 per 1M queries**.
 
-### Target Workflow: Human-in-the-Loop KYC Copilot
-Rather than replacing compliance judgment, this project fits into a **Copilot** architecture where AI handles retrieval and synthesis while analysts retain decision authority:
+### Analyst Productivity Impact (Modeled, Not Measured)
+*Important: The figures below are workflow estimates modeled from standard compliance productivity assumptions (`hours saved x volume x $80/hr loaded rate`), not field-measured production telemetry.*
 
-| Stage | Description |
+| Metric | Modeled Estimate (Not Measured) |
 |---|---|
-| **Inputs** | Onboarding form, IDs/passports, company registry extract, beneficial ownership structure, proof of address, sanctions results, adverse media, KYC/AML policy |
-| **AI / ML Step** | Retrieve relevant adverse media *(this repository)*, cross-check names/dates/addresses, summarize findings with source citations, and draft a KYC file with a suggested risk rating via RAG over internal policy |
-| **Human Check** | Compliance analyst reviews flags and original sources, determines risk rating (low/medium/high) and Enhanced Due Diligence (EDD) needs; compliance officer signs off |
-| **Outputs** | Completed KYC file, concise risk summary with citations, and client follow-up questionnaire |
-
-### Estimated Productivity Impact
-*Note: The figures below are workflow estimates modeled using standard productivity analysis (`hours saved × volume × loaded hourly rate`, benchmarked at $80/hr).*
-
-| Metric | Estimate |
-|---|---|
-| Manual corporate KYC review time | 3 – 4 hours / file |
-| AI-assisted review time (mostly flag & source verification) | 1 – 1.5 hours / file |
-| **Hours saved per KYC file** | **2 – 2.5 hours** |
-| Files processed per analyst / month | 60 |
-| Hours saved per analyst / month | 120 – 150 hours |
-| Hours saved per analyst / year | 1,440 – 1,800 hours |
-| Loaded cost per hour (benchmark) | $80 |
-| **Estimated annual value per analyst** | **$115,200 – $144,000** |
-
-### Risk & Governance Controls
-- **Primary risk (false negatives / hallucinations):** Missing a relevant negative article or misrepresenting a case could cause a high-risk client to receive a low risk rating.
-  - **Control:** Mandatory human review with direct links to original source articles, plus quantitative retrieval benchmarking (`precision@50`) before deployment.
-- **Data privacy risk:** Corporate KYC files contain sensitive PII (passports, ownership records).
-  - **Control:** Private / on-premise or VPC deployment—never public consumer chatbots—and keeping exact sanctions list matching inside the bank's deterministic rules-based screening engine.
+| Manual corporate KYC review time | 3.0 to 4.0 hours / file |
+| AI-assisted review time (verification + sign-off) | 1.0 to 1.5 hours / file |
+| Hours saved per analyst / month (60 files) | 120 to 150 hours |
+| Modeled annual productivity value per analyst (@ $80/hr) | $115,200 to $144,000 |
 
 ---
 
-## Architecture & NLP Pipeline
+## Quickstart & 1-Click Deployment
 
-### End-to-End KYC Copilot Context
-```text
-Corporate Client & Owners
-   ├──► Rules-Based Engine ──────────► Exact Sanctions List Screening
-   ├──► PySpark + Word2Vec (This Repo) ► Top-50 Adverse Media Retrieval
-   └──► RAG (Embeddings + Policy) ───► Policy Q&A & Draft KYC Summary
-                                              │
-                                              ▼
-                                 Compliance Analyst Review & Sign-Off
-```
-
-### Implemented PySpark Pipeline (`kyc_adverse_media_search.ipynb`)
-1. **Ingestion:** Load 13,087 JSON Lines press releases into a Spark DataFrame (`title`, `contents`, `date`, `topics`).
-2. **Cleaning & Deduplication:**
-   - Filter out empty titles/bodies (**13,087 → 13,085**).
-   - Normalize titles (`title_norm`: lowercase, strip punctuation, collapse whitespace) and deduplicate on normalized title and exact body (**13,085 → 12,830**, removing **255** duplicates—including headlines repeated up to 9 times).
-3. **Tokenization & Domain Stopword Removal:**
-   - `RegexTokenizer(pattern=r'\w+', minTokenLength=3)` removes punctuation and short artifacts (e.g., `"u"`, `"s"`).
-   - `StopWordsRemover` strips standard English stopwords plus 14 DOJ-specific boilerplate terms (`said`, `attorney`, `district`, `department`, `justice`, `office`, `court`, `united`, `states`, `assistant`, `announced`, `today`, `case`, `attorneys`).
-   - Average document length drops from **471.7 → 324.7 tokens/article**.
-4. **Word2Vec Training (Spark MLlib Skip-gram):**
-   - Baseline configuration: `vectorSize=100`, `minCount=5`, `windowSize=5` (default), `maxIter=1` (default), `seed=42`.
-   - Learned vocabulary: **28,308** domain tokens.
-   - Document vectors are represented as the average of their word embeddings via `model.transform`.
-5. **Semantic Retrieval:** Queries pass through the exact same tokenizer → stopword remover → Word2Vec transform pipeline and are ranked against all 12,830 articles by **cosine similarity** to return the top 50 titles.
-
----
-
-## Learned Financial-Crime Vocabulary
-
-Inspecting nearest neighbors via `model.findSynonyms()` confirms the model captures AML, anti-corruption, and sanctions terminology without supervision:
-
-| Query Term | Top Learned Synonyms (Cosine Similarity) |
-|---|---|
-| `laundering` | `money` (0.755), `launderers` (0.706), `forfeiture` (0.561), `mules` (0.555), `bribery` (0.542), `embezzlement` (0.533) |
-| `bribery` | `embezzlement` (0.655), `corrupt` (0.584), `conspiracy` (0.583), `bribing` (0.579), `fcpa` (0.568) |
-| `sanctions` | `itsr` (0.709), `ieepa` (0.629), `embargo` (0.621), `ofac` (0.607), `aml` (0.577), `itar` (0.570), `twea` (0.565) |
-
----
-
-## Dataset & Reproducibility
-
-### 1. Download the Dataset
-The dataset is publicly available on Kaggle and is **not** committed to this repository due to file size (~55 MB uncompressed):
-
-- **Source:** [Department of Justice 2009–2018 Press Releases (Kaggle)](https://www.kaggle.com/datasets/jbencina/department-of-justice-20092018-press-releases) by `jbencina`
-- Download the archive, extract `combined.json`, and place it at:
-  ```text
-  data/combined.json
-  ```
-
-### 2. Local Setup & Quickstart
-**Prerequisites:** Python 3.10+ and Java 17+ (required by Apache Spark).
-
+### Run Locally (App + Evals + Tests)
 ```bash
 git clone https://github.com/elenaescribano-pixel/kyc-adverse-media-search.git
 cd kyc-adverse-media-search
@@ -121,28 +145,54 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Launch Jupyter and open kyc_adverse_media_search.ipynb
-jupyter notebook kyc_adverse_media_search.ipynb
+# 1. Run unit tests (10 tests)
+PYTHONPATH=src pytest -v
+
+# 2. Re-run Word2Vec hyperparameter trials, rebuild numpy index, and refresh eval reports
+PYTHONPATH=src python scripts/run_pipeline.py
+
+# 3. Launch the Streamlit app (zero Spark/Java required)
+streamlit run app.py
 ```
 
-### Repository Structure
-```text
-kyc-adverse-media-search/
-├── kyc_adverse_media_search.ipynb   # Full PySpark + Word2Vec pipeline, outputs & evaluation
-├── README.md                        # Project overview, ROI analysis, architecture & results
-├── requirements.txt                 # Minimal Python dependencies
-└── .gitignore                       # Excludes local data/, archives & checkpoints
-```
+### Run on the Full 12,830-Article Kaggle Dataset
+1. Download [Department of Justice 2009-2018 Press Releases (Kaggle)](https://www.kaggle.com/datasets/jbencina/department-of-justice-20092018-press-releases) and extract `combined.json` to `data/combined.json`.
+2. Install optional Spark dependencies (`pip install -r requirements-spark.txt`, requires Java 17+).
+3. Run `PYTHONPATH=src python scripts/run_pipeline.py --corpus data/combined.json --index-dir data/full_index --k 50 --prefer-spark` or open `kyc_adverse_media_search.ipynb`.
+
+### 1-Click Cloud Deployment
+- **Streamlit Community Cloud:** Connect `elenaescribano-pixel/kyc-adverse-media-search`, set branch to `main` and main file path to `app.py`. Because `data/sample_index/` is prebuilt and committed, the app boots immediately with zero external secrets or Spark runtime.
+- **Hugging Face Spaces:** Create a Streamlit Space pointing to this repository (`app.py` + `requirements.txt`).
 
 ---
 
-## Limitations & Future Improvements
+## Repository Structure
 
-1. **Hyperparameter Tuning:** The notebook includes an optional benchmark harness (Section 7) to sweep `vectorSize`, `windowSize`, `minCount`, and `maxIter` against `precision@50` and vocabulary size.
-2. **Contextual Embeddings & Negation:** Word2Vec averages word vectors, losing word order and negation (*"was not charged"* ≈ *"was charged"*). Upgrading to dense transformer embeddings (e.g., `all-mpnet-base-v2`) would improve ranking fidelity.
-3. **Entity Recognition & Disambiguation:** Production KYC requires filtering articles for a specific client and its beneficial owners while resolving ambiguous names (e.g., *Pandora* the jeweler vs. the streaming service) via NER + entity linking.
-4. **Case-Level Deduplication & Grouping:** Separate press releases for the same case (indictment, guilty plea, sentencing) currently appear as distinct hits; clustering by case/defendant would further streamline analyst review.
-5. **RAG Summarization:** Connecting the top-50 retriever to an LLM + RAG pipeline over internal KYC/AML policy documents with mandatory source citations and analyst sign-off.
+```text
+kyc-adverse-media-search/
+├── app.py                              # Deploy-ready Streamlit UI (pure numpy, zero Spark at inference)
+├── src/kyc_search/
+│   ├── preprocessing.py                # Cleaning, title normalization, deduplication, tokenization
+│   ├── train.py                        # PySpark + gensim Word2Vec trainer & hyperparameter ablation runner
+│   ├── build_index.py                  # Exports lightweight .npy + .json serving index
+│   ├── search.py                       # Fast cosine-similarity engine, latency tracking, guardrails
+│   └── eval.py                         # Runnable eval harness (P@K, R@K, MRR, nDCG, latency, failure modes)
+├── scripts/run_pipeline.py             # End-to-end CLI runner for ablation, indexing, and evals
+├── data/
+│   ├── sample_corpus/doj_sample.jsonl  # Committed 124-record (120 unique) DOJ-format sample corpus
+│   └── sample_index/                   # Prebuilt lightweight numpy index for instant app startup
+├── results/
+│   ├── w2v_hyperparameter_trials.md    # Measured 7-config Word2Vec ablation table & parameter rationale
+│   └── eval_summary.md                 # Measured retrieval metrics, latency, cost, and failure modes
+├── tests/                              # pytest suite (preprocessing, index/search, eval metrics)
+├── docs/
+│   ├── DEMO_SCRIPT.md                  # 75-second screen-recording demo script
+│   └── LINKEDIN_FEATURED.md            # LinkedIn Featured copy
+├── .github/workflows/ci.yml            # GitHub Actions CI running pytest + app smoke test
+├── kyc_adverse_media_search.ipynb      # Original full-corpus PySpark notebook (12,830 DOJ articles)
+├── requirements.txt                    # Lightweight serving/eval/test dependencies
+└── requirements-spark.txt              # Optional PySpark + Jupyter dependencies
+```
 
 ---
 

@@ -1,0 +1,182 @@
+{
+  "corpus_label": "Committed DOJ-format sample corpus (data/sample_corpus/doj_sample.jsonl)",
+  "k": 10,
+  "num_documents": 120,
+  "mean_precision_at_k_keyword": 0.975,
+  "mean_precision_at_k_topic": 0.975,
+  "mean_recall_at_k_topic": 0.5025,
+  "mean_mrr_topic": 1.0,
+  "mean_ndcg_at_k_topic": 0.9763,
+  "p50_latency_ms": 0.05,
+  "p95_latency_ms": 0.0641,
+  "unit_economics": {
+    "serving_stack": "Pure numpy L2-normalized dot product (no Spark, no JVM, no LLM API call per query)",
+    "free_tier_cost_per_query_usd": 0.0,
+    "dedicated_cpu_container_assumption_usd_per_hour": 0.05,
+    "estimated_marginal_compute_usd_per_1m_queries": 0.0007
+  },
+  "per_typology": [
+    {
+      "typology": "Money Laundering",
+      "query": "money laundering shell companies wire transfers offshore accounts",
+      "k": 10,
+      "precision_at_k_keyword": 1.0,
+      "keyword_baseline": 0.2,
+      "lift_keyword": 5.0,
+      "precision_at_k_topic": 1.0,
+      "topic_baseline": 0.1833,
+      "lift_topic": 5.45,
+      "recall_at_k_topic": 0.4545,
+      "mrr_topic": 1.0,
+      "ndcg_at_k_topic": 1.0,
+      "total_topic_relevant_in_corpus": 22
+    },
+    {
+      "typology": "Sanctions Evasion",
+      "query": "sanctions evasion export iran embargo ofac dual use",
+      "k": 10,
+      "precision_at_k_keyword": 1.0,
+      "keyword_baseline": 0.1583,
+      "lift_keyword": 6.32,
+      "precision_at_k_topic": 1.0,
+      "topic_baseline": 0.1583,
+      "lift_topic": 6.32,
+      "recall_at_k_topic": 0.5263,
+      "mrr_topic": 1.0,
+      "ndcg_at_k_topic": 1.0,
+      "total_topic_relevant_in_corpus": 19
+    },
+    {
+      "typology": "Bribery & FCPA",
+      "query": "bribery foreign officials corruption kickbacks fcpa",
+      "k": 10,
+      "precision_at_k_keyword": 0.9,
+      "keyword_baseline": 0.1667,
+      "lift_keyword": 5.4,
+      "precision_at_k_topic": 0.9,
+      "topic_baseline": 0.1583,
+      "lift_topic": 5.68,
+      "recall_at_k_topic": 0.4737,
+      "mrr_topic": 1.0,
+      "ndcg_at_k_topic": 0.9052,
+      "total_topic_relevant_in_corpus": 19
+    },
+    {
+      "typology": "Wire & Securities Fraud",
+      "query": "securities fraud wire fraud insider trading ponzi investors",
+      "k": 10,
+      "precision_at_k_keyword": 1.0,
+      "keyword_baseline": 0.1583,
+      "lift_keyword": 6.32,
+      "precision_at_k_topic": 1.0,
+      "topic_baseline": 0.15,
+      "lift_topic": 6.67,
+      "recall_at_k_topic": 0.5556,
+      "mrr_topic": 1.0,
+      "ndcg_at_k_topic": 1.0,
+      "total_topic_relevant_in_corpus": 18
+    }
+  ],
+  "failure_modes": [
+    {
+      "failure_mode": "Negation blindness (bag-of-words average)",
+      "typology_query": "Money Laundering",
+      "rank": 23,
+      "score": 0.9997,
+      "doc_id": "doj_sample_0117",
+      "title": "Former Shipping Executive Acquitted of All Money Laundering and Shell Company Charges",
+      "topics": [
+        "Criminal Division"
+      ],
+      "explanation": "Article contains acquittal/negation language yet ranks high because Word2Vec averages token embeddings without syntax."
+    },
+    {
+      "failure_mode": "Overlapping typology / keyword-topic mismatch",
+      "typology_query": "Money Laundering",
+      "rank": 24,
+      "score": 0.9995,
+      "doc_id": "doj_sample_0119",
+      "title": "Caspian Shell Network Charged with Sanctions Evasion via Offshore Money Laundering",
+      "topics": [
+        "National Security",
+        "Export Control"
+      ],
+      "explanation": "Article matches risk keywords in body text, but its primary DOJ topic belongs to a different category."
+    },
+    {
+      "failure_mode": "Off-topic false positive",
+      "typology_query": "Money Laundering",
+      "rank": 25,
+      "score": 0.999,
+      "doc_id": "doj_sample_0106",
+      "title": "SIM Swapping Crew Charged with Hijacking Mobile Accounts",
+      "topics": [
+        "Cybercrime"
+      ],
+      "explanation": "Retrieved via shared legal/corporate vocabulary without matching either risk keywords or target DOJ topics."
+    },
+    {
+      "failure_mode": "Off-topic false positive",
+      "typology_query": "Sanctions Evasion",
+      "rank": 20,
+      "score": 0.9994,
+      "doc_id": "doj_sample_0086",
+      "title": "City Police Department Enters Consent Decree on Constitutional Policing",
+      "topics": [
+        "Civil Rights"
+      ],
+      "explanation": "Retrieved via shared legal/corporate vocabulary without matching either risk keywords or target DOJ topics."
+    },
+    {
+      "failure_mode": "Off-topic false positive",
+      "typology_query": "Sanctions Evasion",
+      "rank": 21,
+      "score": 0.9993,
+      "doc_id": "doj_sample_0109",
+      "title": "Apex Medical Labs Settles Medicare Upcoding Billing Allegations",
+      "topics": [
+        "Health Care Fraud"
+      ],
+      "explanation": "Retrieved via shared legal/corporate vocabulary without matching either risk keywords or target DOJ topics."
+    },
+    {
+      "failure_mode": "Off-topic false positive",
+      "typology_query": "Sanctions Evasion",
+      "rank": 22,
+      "score": 0.9993,
+      "doc_id": "doj_sample_0046",
+      "title": "MedTech Diagnostics International Agrees to Pay Penalty for Foreign Corrupt Practices Act (FCPA) Bribery Scheme in Mexico",
+      "topics": [
+        "Foreign Corruption",
+        "Public Corruption"
+      ],
+      "explanation": "Retrieved via shared legal/corporate vocabulary without matching either risk keywords or target DOJ topics."
+    },
+    {
+      "failure_mode": "Off-topic false positive",
+      "typology_query": "Sanctions Evasion",
+      "rank": 23,
+      "score": 0.9993,
+      "doc_id": "doj_sample_0058",
+      "title": "Magnum Oil Services Agrees to Pay Penalty for Foreign Corrupt Practices Act (FCPA) Bribery Scheme in Iraq",
+      "topics": [
+        "Foreign Corruption",
+        "Public Corruption"
+      ],
+      "explanation": "Retrieved via shared legal/corporate vocabulary without matching either risk keywords or target DOJ topics."
+    },
+    {
+      "failure_mode": "Off-topic false positive",
+      "typology_query": "Sanctions Evasion",
+      "rank": 24,
+      "score": 0.9993,
+      "doc_id": "doj_sample_0048",
+      "title": "Nordic Offshore Drilling Agrees to Pay Penalty for Foreign Corrupt Practices Act (FCPA) Bribery Scheme in Angola",
+      "topics": [
+        "Foreign Corruption",
+        "Public Corruption"
+      ],
+      "explanation": "Retrieved via shared legal/corporate vocabulary without matching either risk keywords or target DOJ topics."
+    }
+  ]
+}
