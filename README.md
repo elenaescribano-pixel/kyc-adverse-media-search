@@ -1,5 +1,7 @@
 # KYC Adverse Media Search (PySpark + Word2Vec + Pure-NumPy Serving)
 
+**Live Demo:** [kyc-adverse-media-search.streamlit.app](https://kyc-adverse-media-search.streamlit.app/)
+
 A production-structured semantic search engine for **Know Your Customer (KYC) adverse media screening** during corporate client onboarding.
 
 The architecture decouples **offline distributed training** (Apache Spark MLlib Skip-gram Word2Vec, with a deterministic `gensim` fallback for local CI) from **lightweight online serving** (precomputed L2-normalized `numpy` vectors with zero Spark or Java runtime overhead).
