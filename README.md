@@ -2,6 +2,12 @@
 
 **Live Demo:** [kyc-adverse-media-search.streamlit.app](https://kyc-adverse-media-search.streamlit.app/)
 
+## Product Demo
+
+[![Watch 80s Product Demo: KYC & EU AI Act Compliance Auditor](docs/demo_preview.png)](https://github.com/elenaescribano-pixel/kyc-adverse-media-search/releases/download/demo-v1/kyc_eu_ai_act_demo.mp4)
+
+[Watch full 80s HD demo (MP4)](https://github.com/elenaescribano-pixel/kyc-adverse-media-search/releases/download/demo-v1/kyc_eu_ai_act_demo.mp4) | [Live Streamlit Demo](https://kyc-adverse-media-search.streamlit.app/)
+
 A production-structured, auditable compliance tool for **Know Your Customer (KYC) adverse media screening** during corporate client onboarding, with **paragraph-level citations**, a **deterministic KYC + EU AI Act (Regulation (EU) 2024/1689) risk traffic light**, and an **exportable SHA-256 audit trail** with mandatory analyst sign-off.
 
 The architecture decouples **offline distributed training** (Apache Spark MLlib Skip-gram Word2Vec, with a deterministic `gensim` fallback for local CI) from **lightweight online serving** (precomputed L2-normalized `numpy` vectors with zero Spark or Java runtime overhead).
