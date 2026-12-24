@@ -1,5 +1,7 @@
 # KYC & EU AI Act Compliance Auditor (PySpark + Word2Vec + Pure-NumPy Serving)
 
+[![CI](https://github.com/elenaescribano-pixel/kyc-adverse-media-search/actions/workflows/ci.yml/badge.svg)](https://github.com/elenaescribano-pixel/kyc-adverse-media-search/actions/workflows/ci.yml)
+
 **Live Demo:** [kyc-adverse-media-search.streamlit.app](https://kyc-adverse-media-search.streamlit.app/)
 
 ## Product Demo
@@ -26,6 +28,20 @@ When onboarding a corporate client, compliance analysts cross-check corporate re
 - **False negatives (regulatory exposure):** Missing a money-laundering, FCPA bribery, or OFAC sanctions press release can cause a high-risk entity to be onboarded as low risk.
 - **False positives & analyst fatigue:** Naive keyword search returns hundreds of noisy hits (including acquittals, unrelated civil disputes, and duplicate press releases), driving review times up to 3 to 4 hours per corporate file.
 - **Data privacy constraints:** Corporate KYC files contain sensitive PII and ownership records, requiring private/VPC deployment rather than public consumer chatbots.
+
+---
+
+## My Role & Key Decisions
+
+Individual project by Elena Escribano Arranz, built on top of my original PySpark Word2Vec notebook on U.S. DOJ press releases. I designed the compliance workflow, implemented the modular `src/kyc_search` package, the evaluation harness, the Streamlit app, the test suite and the CI workflow, and deployed the public demo.
+
+Key decisions:
+
+1. **Separate offline training from online serving.** Training and ablation run in PySpark MLlib (with a deterministic `gensim` fallback), while serving uses only precomputed L2-normalized `numpy` vectors. The public demo therefore needs no Spark, Java or `gensim` runtime and starts from a committed index.
+2. **Keep risk decisions deterministic and explainable.** The RED / AMBER / GREEN traffic light is a rule engine with a visible rule trace, not an LLM output, so a compliance reviewer can audit exactly why a search was flagged.
+3. **Design for auditability, not only retrieval.** Paragraph-level citations (`doc_id#P01`), acquittal/negation labels, mandatory analyst disposition with rationale, and SHA-256 fingerprints of the query and index make every decision traceable and exportable.
+4. **Measure hyperparameters instead of trusting defaults.** A controlled 7-configuration Word2Vec ablation selected `vectorSize=100, windowSize=3, minCount=3, maxIter=5` on topic-metadata `nDCG@10`.
+5. **Report evaluations honestly and separately.** Full-corpus PySpark results (keyword-substring proxy) and the runnable 120-article benchmark (DOJ topic metadata) are kept in separate tables, and modeled analyst ROI is labelled as modeled, not measured.
 
 ---
 
@@ -185,7 +201,7 @@ Executed via `src/kyc_search/eval.py` on `data/sample_index/` (comparing both ke
 
 ---
 
-## Quickstart & 1-Click Deployment
+## How to Run
 
 ### Run Locally (App + Evals + Tests)
 ```bash
@@ -217,7 +233,7 @@ streamlit run app.py
 
 ---
 
-## Repository Structure
+## Directory Structure
 
 ```text
 kyc-adverse-media-search/
@@ -249,6 +265,16 @@ kyc-adverse-media-search/
 ├── requirements-dev.txt                # Training and test dependencies (gensim, pytest)
 └── requirements-spark.txt              # Optional PySpark + Jupyter dependencies
 ```
+
+---
+
+## Learnings & Tradeoffs
+
+- **Averaged word embeddings ignore syntax.** Word2Vec scored an acquittal press release at `0.9997` for Money Laundering, which is why acquittal/negation cues are detected explicitly and can downgrade RED to AMBER (never to GREEN).
+- **Automated relevance labels are proxies.** Keyword-substring matching and DOJ topic metadata make evaluation reproducible, but they are not human-adjudicated precision, so both are disclosed next to the results.
+- **Small samples reward careful tuning.** On the 120-article corpus, raising `minCount` from 3 to 5 pruned the vocabulary from 224 to 188 tokens and reduced `nDCG@10` from 0.976 to 0.790, while wider windows and more epochs also hurt ranking quality.
+- **Lightweight serving trades model power for deployability.** Pure `numpy` cosine search keeps latency at 0.050 ms p50 and cost at $0.00/query on free-tier CPU hosting, at the cost of the contextual understanding that transformer embeddings would add.
+- **Human oversight stays mandatory.** The tool is decision support: it does not replace OFAC, EU or UN sanctions-list matching, and no decision is logged without an analyst disposition and rationale.
 
 ---
 
