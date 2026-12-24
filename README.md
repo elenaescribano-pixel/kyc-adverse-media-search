@@ -1,14 +1,15 @@
-# KYC Adverse Media Search (PySpark + Word2Vec + Pure-NumPy Serving)
+# KYC & EU AI Act Compliance Auditor (PySpark + Word2Vec + Pure-NumPy Serving)
 
 **Live Demo:** [kyc-adverse-media-search.streamlit.app](https://kyc-adverse-media-search.streamlit.app/)
 
-A production-structured semantic search engine for **Know Your Customer (KYC) adverse media screening** during corporate client onboarding.
+A production-structured, auditable compliance tool for **Know Your Customer (KYC) adverse media screening** during corporate client onboarding, with **paragraph-level citations**, a **deterministic KYC + EU AI Act (Regulation (EU) 2024/1689) risk traffic light**, and an **exportable SHA-256 audit trail** with mandatory analyst sign-off.
 
 The architecture decouples **offline distributed training** (Apache Spark MLlib Skip-gram Word2Vec, with a deterministic `gensim` fallback for local CI) from **lightweight online serving** (precomputed L2-normalized `numpy` vectors with zero Spark or Java runtime overhead).
 
 - **Full-corpus PySpark notebook (12,830 deduplicated DOJ press releases, 2009-2018):** 86% to 100% `precision@50` and 6.4x to 41.4x lift over random selection (keyword-substring relevance protocol).
 - **Runnable repository benchmark (120 deduplicated DOJ-format sample articles):** 0.975 macro `Precision@10` (DOJ topic metadata), 1.000 MRR, 0.976 `nDCG@10`, 0.050 ms p50 query latency, and $0.00/query on free-tier CPU hosting.
 - **Compliance-first guardrails:** Mandatory human-review banner, explicit acquittal/negation cue detection, and separation from deterministic sanctions-list matching.
+- **Auditability layer:** Every hit shows its top 1 to 2 evidence paragraphs with stable IDs (`doc_id#P01`), each paragraph is labelled as risk evidence or acquittal/negation, every search gets an explainable RED / AMBER / GREEN decision with a rule trace, and every analyst decision is logged with query and index SHA-256 fingerprints and exportable as JSON or CSV.
 
 ---
 
@@ -33,18 +34,60 @@ flowchart LR
         D --> E["Export L2-Normalized numpy Index (.npy + metadata.json)"]
     end
 
-    subgraph Online["Online Serving (Streamlit UI, Zero Spark/JVM)"]
+    subgraph Online["Online Serving (Streamlit UI, Zero Spark/JVM/gensim)"]
         F["Compliance Analyst Query / Typology Preset"] --> G["Tokenize & Embed Query Vector"]
         E --> H["Cosine Similarity Dot Product (p50: 0.05 ms)"]
         G --> H
-        H --> I["Negation/Acquittal Cue Check + Topic Filter"]
-        I --> J["Ranked Adverse Media + Mandatory Human Review"]
+        H --> I["Topic Filter + Ranked Hits"]
+        I --> P["Paragraph Citations (doc_id#P02): Word2Vec + lexical overlap, acquittal/negation flag"]
+        P --> T["Deterministic KYC + EU AI Act Traffic Light (RED / AMBER / GREEN + rule trace)"]
+        T --> S["Mandatory Analyst Sign-off (Escalate EDD / Clear / Request Ownership Docs)"]
+        S --> L["SHA-256 Audit Trail (query + index fingerprints), JSON / CSV export"]
     end
 
+    E -. "SHA-256 index provenance" .-> L
+
     subgraph Controls["Parallel Deterministic Controls"]
-        K["Exact Sanctions List Engine (OFAC / EU / UN)"] --> J
+        K["Exact Sanctions List Engine (OFAC / EU / UN)"] --> S
     end
 ```
+
+
+---
+
+## Auditability Layer: Citations, Traffic Light, EU AI Act Mapping, Audit Trail
+
+### 1. Verifiable Paragraph-Level Citations (`src/kyc_search/citations.py`)
+- Each indexed press release body is split into stable spans with IDs `doc_id#P01`, `doc_id#P02`, and so on. When a release is a single text block (all 120 sample articles are), the splitter falls back to groups of two consecutive sentences, keeping abbreviations such as `U.S.` intact. Character offsets are stored so each citation can be checked against the source text.
+- Each paragraph is scored against the query with the prebuilt Word2Vec vectors (`0.7 x cosine similarity + 0.3 x lexical query-token overlap`), and the top 1 to 2 paragraphs are shown with matched query terms highlighted.
+- Each cited paragraph is labelled **RISK EVIDENCE** or **ACQUITTAL / NEGATION CUE** (`acquitted`, `not guilty`, `dismissed`, `exonerated`, `cleared of all charges`, `charges dropped`, plus the existing document-level cues), so an analyst can see when a high cosine score describes an acquittal.
+
+### 2. Deterministic KYC + EU AI Act Traffic Light (`src/kyc_search/compliance.py`)
+No LLM is involved: the level comes from explicit rules, and the UI shows the rule trace for every search.
+
+| Rule | Condition | Effect |
+|---|---|---|
+| `KYC-R0` | No hits or no in-vocabulary query tokens | GREEN (nothing retrieved; not a clearance) |
+| `KYC-R1` | Top hit tagged with a critical/high typology (OFAC sanctions, AML, FCPA) and cosine >= 0.99 | RED |
+| `KYC-R2` | Top hit tagged with an elevated typology (wire and securities fraud) and cosine >= 0.99 | AMBER |
+| `KYC-R3` / `KYC-R4` | Typology signal without a strong top-hit match, or no KYC typology at all | AMBER |
+| `KYC-R5` | Top score below the strong-evidence threshold | Downgrade RED to AMBER |
+| `KYC-R6` | Several typologies among the top hits | Info: overlapping typologies |
+| `KYC-N1` | Acquittal/dismissal/negation cue in displayed results or in the top 25 ranked documents | Review flag; downgrade RED to AMBER (never to GREEN) |
+| `DQ-OOV` | Out-of-vocabulary query tokens | Info: ignored tokens disclosed |
+
+Observed behaviour on the four typology presets (live demo, Top-N = 10): Sanctions Evasion is **RED**, Bribery & FCPA is **RED**, Money Laundering is **AMBER** (base RED, downgraded by `KYC-N1` because the acquitted executive `doj_sample_0117` ranks 23 with score 0.9997), and Wire & Securities Fraud is **AMBER**. These are rule outcomes verified by `tests/test_compliance.py`, not accuracy metrics.
+
+### 3. EU AI Act Governance Mapping
+The **EU AI Act Governance** tab maps the tool to Regulation (EU) 2024/1689 as a self-assessment, not a conformity assessment or legal opinion:
+- **Art. 9 Risk management:** documented failure modes (negation blindness, overlapping typologies, off-topic lexical overlap, OOV tokens) and deterministic mitigations.
+- **Art. 10 Data and data governance:** corpus scope and limitations (public DOJ press releases, 120-document sample index vs 12,830-document full study; not a substitute for OFAC, EU or UN sanctions lists).
+- **Art. 12 Record-keeping:** SHA-256 fingerprints of the index files and of each query, plus the exportable audit trail.
+- **Art. 13 Transparency:** visible retrieval and citation scores, exact paragraph citations, model configuration (`vectorSize=100, windowSize=3, minCount=3, maxIter=5`), latency and cost.
+- **Art. 14 Human oversight:** mandatory analyst disposition and rationale before a decision is logged.
+
+### 4. Exportable Audit Trail (`src/kyc_search/audit.py`)
+Each logged decision stores: deterministic `audit_id` (`AUD-` + 16 hex chars derived from SHA-256), UTC and Europe/Madrid timestamps, analyst ID, query and its SHA-256, index SHA-256, topic filter, Top-N, cited paragraph IDs, KYC traffic light (and base level before downgrade), rules fired, EU AI Act controls verified, analyst disposition (`Escalate EDD`, `Clear / False Positive`, `Request Ownership Docs`), required rationale note (minimum 10 characters) and a `record_sha256` that makes later edits detectable. The session log can be downloaded as JSON or CSV from the **Audit Trail** tab. Session logs live in browser session memory until exported.
 
 ---
 
@@ -145,9 +188,9 @@ cd kyc-adverse-media-search
 
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # includes requirements.txt (serving) plus gensim and pytest
 
-# 1. Run unit tests (10 tests)
+# 1. Run unit tests (45 tests)
 PYTHONPATH=src pytest -v
 
 # 2. Re-run Word2Vec hyperparameter trials, rebuild numpy index, and refresh eval reports
@@ -178,6 +221,9 @@ kyc-adverse-media-search/
 │   ├── train.py                        # PySpark + gensim Word2Vec trainer & hyperparameter ablation runner
 │   ├── build_index.py                  # Exports lightweight .npy + .json serving index
 │   ├── search.py                       # Fast cosine-similarity engine, latency tracking, guardrails
+│   ├── citations.py                    # Paragraph splitting, citation scoring, acquittal/negation flags
+│   ├── compliance.py                   # Deterministic KYC traffic light, EU AI Act mapping, SHA-256 provenance
+│   ├── audit.py                        # AuditRecord / AuditLogger with JSON and CSV export
 │   └── eval.py                         # Runnable eval harness (P@K, R@K, MRR, nDCG, latency, failure modes)
 ├── scripts/run_pipeline.py             # End-to-end CLI runner for ablation, indexing, and evals
 ├── data/
@@ -186,13 +232,15 @@ kyc-adverse-media-search/
 ├── results/
 │   ├── w2v_hyperparameter_trials.md    # Measured 7-config Word2Vec ablation table & parameter rationale
 │   └── eval_summary.md                 # Measured retrieval metrics, latency, cost, and failure modes
-├── tests/                              # pytest suite (preprocessing, index/search, eval metrics)
+├── tests/                              # pytest suite (preprocessing, index/search, eval, citations, compliance, audit, serving guard)
 ├── docs/
-│   ├── DEMO_SCRIPT.md                  # 75-second screen-recording demo script
+│   ├── DEMO_SCRIPT.md                  # 60 to 90 second Loom demo script
+│   ├── KYC_EU_AI_ACT_CASE_STUDY.md     # 1-page AI Deployment Case Study (KYC + EU AI Act)
 │   └── LINKEDIN_FEATURED.md            # LinkedIn Featured copy
 ├── .github/workflows/ci.yml            # GitHub Actions CI running pytest + app smoke test
 ├── kyc_adverse_media_search.ipynb      # Original full-corpus PySpark notebook (12,830 DOJ articles)
-├── requirements.txt                    # Lightweight serving/eval/test dependencies
+├── requirements.txt                    # Serving only: numpy, pandas, streamlit
+├── requirements-dev.txt                # Training and test dependencies (gensim, pytest)
 └── requirements-spark.txt              # Optional PySpark + Jupyter dependencies
 ```
 
